@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="h-full bg-slate-900 text-slate-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Régua & Calculadora Digital de Sensores de Temperatura</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Chart.js para renderização de curvas -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#f0f9ff',
+                            100: '#e0f2fe',
+                            500: '#0ea5e9',
+                            600: '#0284c7',
+                            700: '#0369a1',
+                            900: '#0c4a6e',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 22px;
+            width: 22px;
+            border-radius: 50%;
+            background: #38bdf8;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+        }
+    </style>
+</head>
+<body class="min-h-full flex flex-col justify-between font-sans antialiased bg-slate-950 text-slate-100 selection:bg-sky-500 selection:text-white">
+
+    <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-gradient-to-tr from-sky-600 to-cyan-400 p-2.5 rounded-xl shadow-lg shadow-sky-500/20 text-white">
+                    <i class="fa-solid me-0 fa-temperature-half text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg leading-tight text-white flex items-center gap-2">
+                        Régua de Sensores HVAC
+                        <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">v2.5</span>
+                    </h1>
+                    <p class="text-xs text-slate-400">Conversão & Calibração de NTC, PT100 e PT1000</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button onclick="switchTab('calculator')" id="btn-tab-calc" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white shadow-md transition-all flex items-center gap-2">
+                    <i class="fa-solid fa-calculator"></i> Calculadora & Régua
+                </button>
+                <button onclick="switchTab('calibrator')" id="btn-tab-calib" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition-all flex items-center gap-2">
+                    <i class="fa-solid fa-sliders"></i> Calibrar NTC
+                </button>
+                <button onclick="switchTab('table')" id="btn-tab-table" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition-all flex items-center gap-2">
+                    <i class="fa-solid fa-table-list"></i> Tabela
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full space-y-6">
+
+        <!-- Selector bar -->
+        <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">
+                        <i class="fa-solid fa-microchip text-sky-400 me-1"></i> Selecionar Sensor
+                    </label>
+                    <select id="sensorSelect" onchange="onSensorChange()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-sky-500 font-medium">
+                        <option value="ntc_custom">Seu NTC Medido (8kΩ @ 20°C / β ≈ 2307K)</option>
+                        <option value="ntc_10k_3950">NTC 10kΩ B=3950K (Padrão Universal HVAC)</option>
+                        <option value="ntc_10k_3435">NTC 10kΩ B=3435K (Carel / Dixell)</option>
+                        <option value="ntc_5k_3470">NTC 5kΩ B=3470K (Ar Condicionado / Inverter)</option>
+                        <option value="ntc_2k">NTC 2kΩ B=3530K</option>
+                        <option value="ntc_100k">NTC 100kΩ B=3950K (Impressoras 3D / Alta Temp.)</option>
+                        <option value="pt100">PT100 Platina (100Ω @ 0°C - IEC 60751)</option>
+                        <option value="pt1000">PT1000 Platina (1000Ω @ 0°C)</option>
+                        <option value="ntc_user_custom">NTC Personalizado (Usar Dados do Calibrador)</option>
+                    </select>
+                </div>
+
+                <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 flex items-center justify-between">
+                    <div>
+                        <span class="text-xs text-slate-400 block">Tipo & Modelo</span>
+                        <span id="sensorTypeBadge" class="text-sm font-bold text-sky-400">NTC Termistor</span>
+                    </div>
+                    <div class="text-right">
+                        <span class="text-xs text-slate-400 block">Parâmetro de Curva</span>
+                        <span id="sensorParamBadge" class="text-xs font-mono font-bold text-slate-200">β = 2307 K</span>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-end gap-2">
+                    <button onclick="resetToDefaults()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-3 py-2 rounded-xl transition-all flex items-center gap-1.5">
+                        <i class="fa-solid fa-rotate-left text-slate-400"></i> Redefinir
+                    </button>
+                    <button onclick="copyCurrentReading()" class="text-xs bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/30 px-3 py-2 rounded-xl transition-all flex items-center gap-1.5">
+                        <i class="fa-solid fa-copy"></i> Copiar Leitura
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <div id="tab-calculator" class="space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                
+                <!-- Left Column: Converter Cards -->
+                <div class="lg:col-span-5 space-y-6">
+                    
+                    <!-- Direct Entry Box -->
+                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl relative overflow-hidden">
+                        <div class="absolute top-0 right-0 w-32 h-32 bg-sky-500/5 rounded-full blur-2xl pointer-events-none"></div>
+
+                        <h2 class="text-base font-bold text-slate-200 mb-4 flex items-center gap-2">
+                            <i class="fa-solid fa-arrows-rotate text-sky-400"></i> Conversão Direta Bidirecional
+                        </h2>
+
+                        <div class="space-y-4">
+                            <!-- Resistance Input -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-400 mb-1">
+                                    Resistência Ôhmica Medida:
+                                </label>
+                                <div class="flex rounded-xl overflow-hidden border border-slate-700 focus-within:border-sky-500 transition-all bg-slate-950">
+                                    <input type="number" id="inputResistance" step="0.01" placeholder="Ex: 8.0" oninput="onResistanceInput()" class="w-full bg-transparent px-3.5 py-2.5 text-slate-100 font-mono font-bold text-lg focus:outline-none">
+                                    <select id="unitResistance" onchange="onResistanceInput()" class="bg-slate-800 text-slate-200 text-xs font-semibold px-3 border-l border-slate-700 focus:outline-none">
+                                        <option value="kohm">kΩ (kilo-ohms)</option>
+                                        <option value="ohm">Ω (ohms)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="flex justify-center my-1">
+                                <div class="bg-slate-800 p-2 rounded-full border border-slate-700 text-slate-400">
+                                    <i class="fa-solid fa-arrow-down-up-across-line text-xs"></i>
+                                </div>
+                            </div>
+
+                            <!-- Temperature Input -->
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-400 mb-1">
+                                    Temperatura Correspondente:
+                                </label>
+                                <div class="flex rounded-xl overflow-hidden border border-slate-700 focus-within:border-sky-500 transition-all bg-slate-950">
+                                    <input type="number" id="inputTemp" step="0.1" placeholder="Ex: 20" oninput="onTempInput()" class="w-full bg-transparent px-3.5 py-2.5 text-slate-100 font-mono font-bold text-lg focus:outline-none">
+                                    <span class="bg-slate-800 text-slate-200 text-xs font-semibold px-4 flex items-center border-l border-slate-700">
+                                        °C
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Result Highlight Banner -->
+                        <div class="mt-5 p-4 rounded-xl bg-gradient-to-r from-sky-950/60 to-slate-950 border border-sky-500/20 flex items-center justify-between">
+                            <div>
+                                <span class="text-xs text-sky-400/80 font-medium block">Ponto Equivalente</span>
+                                <span id="displayPrimaryResult" class="text-2xl font-black text-sky-400 font-mono">20.0 °C</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-xs text-slate-400 font-medium block">Resistência</span>
+                                <span id="displaySecondaryResult" class="text-lg font-bold text-slate-200 font-mono">8.00 kΩ</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sensor Quick Specs Info Card -->
+                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl text-xs space-y-3">
+                        <h3 class="font-bold text-slate-300 flex items-center gap-2">
+                            <i class="fa-solid fa-circle-info text-sky-400"></i> Informações do Sensor
+                        </h3>
+                        <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800 text-slate-400">
+                            <div>Resistência nominal ($R_{25}$):</div>
+                            <div id="infoR25" class="font-mono text-slate-200 font-semibold text-right">7.01 kΩ</div>
+
+                            <div>Coeficiente Beta ($\beta$):</div>
+                            <div id="infoBeta" class="font-mono text-slate-200 font-semibold text-right">2307 K</div>
+
+                            <div>Variação Média por °C:</div>
+                            <div id="infoSensitivity" class="font-mono text-slate-200 font-semibold text-right">~3.5% / °C</div>
+
+                            <div>Comportamento:</div>
+                            <div id="infoBehavior" class="font-semibold text-amber-400 text-right">NTC (Não Linear)</div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Right Column: Interactive Ruler & Live Curve Graph -->
+                <div class="lg:col-span-7 space-y-6">
+
+                    <!-- Interactive Slider Ruler -->
+                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+                        <div class="flex items-center justify-between">
+                            <h2 class="text-base font-bold text-slate-200 flex items-center gap-2">
+                                <i class="fa-solid fa-sliders text-sky-400"></i> Régua Deslizante Interativa (HVAC)
+                            </h2>
+                            <span class="text-xs text-slate-400">Arraste para inspecionar</span>
+                        </div>
+
+                        <!-- Slider control -->
+                        <div class="space-y-2 py-2">
+                            <input type="range" id="tempRulerSlider" min="-30" max="90" step="0.5" value="20" oninput="onSliderInput()" class="w-full bg-slate-950 h-3 rounded-lg appearance-none cursor-pointer">
+                            
+                            <div class="flex justify-between text-[11px] font-mono text-slate-500 px-1">
+                                <span>-30°C</span>
+                                <span>-10°C</span>
+                                <span>0°C</span>
+                                <span>20°C</span>
+                                <span>40°C</span>
+                                <span>60°C</span>
+                                <span>90°C</span>
+                            </div>
+                        </div>
+
+                        <!-- Ruler Tick Visualizer -->
+                        <div class="bg-slate-950 rounded-xl p-4 border border-slate-800/80 grid grid-cols-3 gap-2 text-center">
+                            <div class="border-r border-slate-800">
+                                <span class="text-[10px] uppercase tracking-wider text-slate-500 font-bold block">Temperatura</span>
+                                <span id="rulerTempDisp" class="text-xl font-bold font-mono text-sky-400">20.0 °C</span>
+                            </div>
+                            <div class="border-r border-slate-800">
+                                <span class="text-[10px] uppercase tracking-wider text-slate-500 font-bold block">Em kΩ</span>
+                                <span id="rulerKohmDisp" class="text-xl font-bold font-mono text-emerald-400">8.00 kΩ</span>
+                            </div>
+                            <div>
+                                <span class="text-[10px] uppercase tracking-wider text-slate-500 font-bold block">Em Ohms (Ω)</span>
+                                <span id="rulerOhmDisp" class="text-xl font-bold font-mono text-amber-400">8000 Ω</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Live Curve Chart -->
+                    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+                        <div class="flex items-center justify-between mb-3">
+                            <h2 class="text-base font-bold text-slate-200 flex items-center gap-2">
+                                <i class="fa-solid fa-chart-line text-sky-400"></i> Curva Característica R × T
+                            </h2>
+                            <span class="text-xs bg-slate-800 text-slate-400 px-2 py-1 rounded">Visualização em Tempo Real</span>
+                        </div>
+                        <div class="h-64 w-full relative">
+                            <canvas id="ntcChart"></canvas>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab: NTC 2-Point Calibrator -->
+        <div id="tab-calibrator" class="hidden space-y-6">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl max-w-3xl mx-auto space-y-6">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-100 flex items-center gap-2">
+                        <i class="fa-solid fa-wand-magic-sparkles text-sky-400"></i> Calibrador NTC de 2 Pontos Exatos
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-1">
+                        Possui um sensor NTC sem especificação? Insira duas medições conhecidas (ex: temperatura do ambiente e da água com gelo) para calcular instantaneamente o coeficiente Beta ($\beta$) e $R_{25}$.
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <!-- Point 1 -->
+                    <div class="bg-slate-950 border border-slate-800 p-4 rounded-xl space-y-3">
+                        <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                            <span class="font-bold text-sm text-sky-400 flex items-center gap-1.5">
+                                <i class="fa-solid fa-location-dot"></i> Ponto de Medição 1
+                            </span>
+                            <span class="text-[10px] text-slate-500">Ex: Temp. Ambiente</span>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-400 mb-1">Temperatura 1 (°C):</label>
+                            <input type="number" id="calibT1" value="20" step="0.1" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm font-mono text-slate-100">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-400 mb-1">Resistência 1 (kΩ):</label>
+                            <input type="number" id="calibR1" value="8.0" step="0.01" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm font-mono text-slate-100">
+                        </div>
+                    </div>
+
+                    <!-- Point 2 -->
+                    <div class="bg-slate-950 border border-slate-800 p-4 rounded-xl space-y-3">
+                        <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                            <span class="font-bold text-sm text-emerald-400 flex items-center gap-1.5">
+                                <i class="fa-solid fa-location-dot"></i> Ponto de Medição 2
+                            </span>
+                            <span class="text-[10px] text-slate-500">Ex: Sensor Aquecido/Frio</span>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-400 mb-1">Temperatura 2 (°C):</label>
+                            <input type="number" id="calibT2" value="31.8" step="0.1" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm font-mono text-slate-100">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-400 mb-1">Resistência 2 (kΩ):</label>
+                            <input type="number" id="calibR2" value="5.9" step="0.01" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-sm font-mono text-slate-100">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-3">
+                    <button onclick="calculateCustomCalibration()" class="w-full md:w-auto px-6 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-semibold rounded-xl text-sm transition-all shadow-lg shadow-sky-600/30 flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-calculator"></i> Calcular Curva & Aplicar na Régua
+                    </button>
+                </div>
+
+                <!-- Calibration Output -->
+                <div id="calibResultCard" class="bg-slate-950 border border-sky-500/30 rounded-xl p-4 text-xs space-y-3">
+                    <div class="font-bold text-slate-200 border-b border-slate-800 pb-2 flex items-center justify-between">
+                        <span>Resultados do Sensor Customizado</span>
+                        <span class="text-emerald-400"><i class="fa-solid fa-check-circle me-1"></i> Calibrado com Sucesso</span>
+                    </div>
+                    <div class="grid grid-cols-2 md:grid-cols-3 gap-3 font-mono">
+                        <div>
+                            <span class="text-slate-500 block">Beta ($\beta$):</span>
+                            <span id="calibOutBeta" class="text-base font-bold text-sky-400">2307 K</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-500 block">$R_{25}$ (Nominal a 25°C):</span>
+                            <span id="calibOutR25" class="text-base font-bold text-emerald-400">7.01 kΩ</span>
+                        </div>
+                        <div>
+                            <span class="text-slate-500 block">Status:</span>
+                            <span class="text-xs text-slate-300 font-semibold">Ativo no seletor</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab: Dynamic Lookup Table -->
+        <div id="tab-table" class="hidden space-y-6">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-200 flex items-center gap-2">
+                            <i class="fa-solid fa-table-list text-sky-400"></i> Tabela Completa Temperatura × Resistência
+                        </h2>
+                        <p class="text-xs text-slate-400">Gerada dinamicamente para o sensor selecionado no topo</p>
+                    </div>
+
+                    <div class="flex items-center gap-3 text-xs">
+                        <label class="text-slate-400">Passo de Temperatura:</label>
+                        <select id="tableStepSelect" onchange="generateLookupTable()" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none">
+                            <option value="1">1 °C</option>
+                            <option value="2" selected>2 °C</option>
+                            <option value="5">5 °C</option>
+                            <option value="10">10 °C</option>
+                        </select>
+                        <button onclick="copyTableText()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5">
+                            <i class="fa-solid fa-copy"></i> Copiar Dados
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto max-h-[500px] rounded-xl border border-slate-800">
+                    <table class="w-full text-left text-xs font-mono">
+                        <thead class="bg-slate-950 text-slate-400 uppercase tracking-wider sticky top-0 z-10 border-b border-slate-800">
+                            <tr>
+                                <th class="py-3 px-4">Temp (°C)</th>
+                                <th class="py-3 px-4">Temp (°F)</th>
+                                <th class="py-3 px-4">Resistência (kΩ)</th>
+                                <th class="py-3 px-4">Resistência (Ω)</th>
+                                <th class="py-3 px-4">Variação V/°C (Ref 5V Divider)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lookupTableBody" class="divide-y divide-slate-800/60 bg-slate-900/50">
+                            <!-- Table rows inserted by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Toast notification -->
+    <div id="toast" class="fixed bottom-5 right-5 bg-sky-600 text-white px-4 py-2.5 rounded-xl shadow-2xl text-xs font-semibold flex items-center gap-2 transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        <i class="fa-solid fa-circle-check"></i>
+        <span id="toastMsg">Copiado para a área de transferência!</span>
+    </div>
+
+    <footer class="border-t border-slate-800 bg-slate-950 py-4 text-center text-xs text-slate-500">
+        <p>Régua & Calculadora Digital de Sensores HVAC • Compatível com NTC, PT100 e PT1000</p>
+    </footer>
+
+    <script>
+        // Sensor definitions
+        const SENSORS = {
+            'ntc_custom': {
+                name: 'Seu NTC Medido (8k@20°C / β=2307K)',
+                type: 'ntc',
+                R0: 8000,
+                T0_c: 20,
+                beta: 2306.79,
+                description: 'NTC Calibrado com medição em bancada (8kΩ a 20°C e 5.9kΩ a 31.8°C).'
+            },
+            'ntc_10k_3950': {
+                name: 'NTC 10kΩ B=3950K',
+                type: 'ntc',
+                R0: 10000,
+                T0_c: 25,
+                beta: 3950,
+                description: 'Padrão universal utilizado na maioria dos aparelhos de ar-condicionado e refrigeração.'
+            },
+            'ntc_10k_3435': {
+                name: 'NTC 10kΩ B=3435K',
+                type: 'ntc',
+                R0: 10000,
+                T0_c: 25,
+                beta: 3435,
+                description: 'Muito comum em controladores Carel, Dixell e Full Gauge.'
+            },
+            'ntc_5k_3470': {
+                name: 'NTC 5kΩ B=3470K',
+                type: 'ntc',
+                R0: 5000,
+                T0_c: 25,
+                beta: 3470,
+                description: 'Comum em sistemas Inverter (sensores de serpentina/degelo).'
+            },
+            'ntc_2k': {
+                name: 'NTC 2kΩ B=3530K',
+                type: 'ntc',
+                R0: 2000,
+                T0_c: 25,
+                beta: 3530,
+                description: 'Usado em equipamentos específicos de refrigeração industrial.'
+            },
+            'ntc_100k': {
+                name: 'NTC 100kΩ B=3950K',
+                type: 'ntc',
+                R0: 100000,
+                T0_c: 25,
+                beta: 3950,
+                description: 'Utilizado em extrusoras de impressoras 3D e alta temperatura.'
+            },
+            'pt100': {
+                name: 'PT100 Platina (100Ω @ 0°C)',
+                type: 'pt100',
+                R0: 100,
+                T0_c: 0,
+                alpha: 0.0039083,
+                description: 'Termorresistência linear de alta precisão (IEC 60751).'
+            },
+            'pt1000': {
+                name: 'PT1000 Platina (1000Ω @ 0°C)',
+                type: 'pt1000',
+                R0: 1000,
+                T0_c: 0,
+                alpha: 0.0039083,
+                description: 'Igual ao PT100, porém com resistência nominal de 1000 ohms a 0°C.'
+            },
+            'ntc_user_custom': {
+                name: 'NTC Personalizado',
+                type: 'ntc',
+                R0: 8000,
+                T0_c: 20,
+                beta: 2306.79,
+                description: 'Sensor definido manualmente através da guia de Calibração.'
+            }
+        };
+
+        let currentSensorKey = 'ntc_custom';
+        let activeTab = 'calculator';
+        let chartInstance = null;
+        let lastUpdated = 'temp'; // 'temp' or 'res'
+
+        // Initialization
+        window.onload = function() {
+            initChart();
+            document.getElementById('inputTemp').value = 20;
+            onTempInput();
+            updateSensorBadges();
+            generateLookupTable();
+        };
+
+        // Navigation Switcher
+        function switchTab(tabId) {
+            activeTab = tabId;
+            document.getElementById('tab-calculator').classList.toggle('hidden', tabId !== 'calculator');
+            document.getElementById('tab-calibrator').classList.toggle('hidden', tabId !== 'calibrator');
+            document.getElementById('tab-table').classList.toggle('hidden', tabId !== 'table');
+
+            // Button active states
+            const btnCalc = document.getElementById('btn-tab-calc');
+            const btnCalib = document.getElementById('btn-tab-calib');
+            const btnTable = document.getElementById('btn-tab-table');
+
+            btnCalc.className = tabId === 'calculator' ? 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white shadow-md transition-all flex items-center gap-2' : 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition-all flex items-center gap-2';
+            btnCalib.className = tabId === 'calibrator' ? 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white shadow-md transition-all flex items-center gap-2' : 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition-all flex items-center gap-2';
+            btnTable.className = tabId === 'table' ? 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-sky-600 text-white shadow-md transition-all flex items-center gap-2' : 'px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 transition-all flex items-center gap-2';
+
+            if (tabId === 'table') {
+                generateLookupTable();
+            }
+            if (tabId === 'calculator' && chartInstance) {
+                setTimeout(() => chartInstance.resize(), 100);
+            }
+        }
+
+        function getSensorConfig() {
+            return SENSORS[currentSensorKey];
+        }
+
+        // Calculate Resistance from Temp in °C
+        function calculateResistance(tempC, sensor = getSensorConfig()) {
+            if (sensor.type === 'ntc') {
+                const T_kelvin = tempC + 273.15;
+                const T0_kelvin = sensor.T0_c + 273.15;
+                return sensor.R0 * Math.exp(sensor.beta * ((1 / T_kelvin) - (1 / T0_kelvin)));
+            } else if (sensor.type === 'pt100' || sensor.type === 'pt1000') {
+                return sensor.R0 * (1 + sensor.alpha * tempC);
+            }
+            return 0;
+        }
+
+        // Calculate Temp in °C from Resistance in Ohms
+        function calculateTemperature(resOhm, sensor = getSensorConfig()) {
+            if (resOhm <= 0) return NaN;
+            if (sensor.type === 'ntc') {
+                const T0_kelvin = sensor.T0_c + 273.15;
+                const invT = (1 / T0_kelvin) + (1 / sensor.beta) * Math.log(resOhm / sensor.R0);
+                return (1 / invT) - 273.15;
+            } else if (sensor.type === 'pt100' || sensor.type === 'pt1000') {
+                return (resOhm - sensor.R0) / (sensor.R0 * sensor.alpha);
+            }
+            return NaN;
+        }
+
+        function onSensorChange() {
+            currentSensorKey = document.getElementById('sensorSelect').value;
+            updateSensorBadges();
+
+            if (lastUpdated === 'temp') {
+                onTempInput();
+            } else {
+                onResistanceInput();
+            }
+
+            updateChartCurve();
+            generateLookupTable();
+        }
+
+        function updateSensorBadges() {
+            const sensor = getSensorConfig();
+            const badgeType = document.getElementById('sensorTypeBadge');
+            const badgeParam = document.getElementById('sensorParamBadge');
+
+            if (sensor.type === 'ntc') {
+                badgeType.innerText = 'Termistor NTC';
+                badgeParam.innerText = `β = ${Math.round(sensor.beta)} K`;
+            } else {
+                badgeType.innerText = 'RTD Platina (Linear)';
+                badgeParam.innerText = `α = ${sensor.alpha}`;
+            }
+
+            // Update Info Card
+            const R25 = calculateResistance(25, sensor);
+            document.getElementById('infoR25').innerText = R25 >= 1000 ? `${(R25/1000).toFixed(2)} kΩ` : `${R25.toFixed(1)} Ω`;
+            document.getElementById('infoBeta').innerText = sensor.type === 'ntc' ? `${Math.round(sensor.beta)} K` : 'N/A (Linear)';
+            document.getElementById('infoSensitivity').innerText = sensor.type === 'ntc' ? '~3.5% a 4.5% / °C' : '+0.39% / °C';
+            document.getElementById('infoBehavior').innerText = sensor.type === 'ntc' ? 'NTC (Exponencial)' : 'PT100 (Linear PTC)';
+        }
+
+        function onTempInput() {
+            lastUpdated = 'temp';
+            const tempVal = parseFloat(document.getElementById('inputTemp').value);
+            if (isNaN(tempVal)) return;
+
+            const resOhm = calculateResistance(tempVal);
+            const unit = document.getElementById('unitResistance').value;
+            const resDisp = unit === 'kohm' ? (resOhm / 1000) : resOhm;
+
+            document.getElementById('inputResistance').value = unit === 'kohm' ? resDisp.toFixed(2) : resDisp.toFixed(1);
+            
+            updateDisplayBanner(tempVal, resOhm);
+            updateRulerSlider(tempVal, resOhm);
+            highlightChartPoint(tempVal, resOhm);
+        }
+
+        function onResistanceInput() {
+            lastUpdated = 'res';
+            const rawRes = parseFloat(document.getElementById('inputResistance').value);
+            const unit = document.getElementById('unitResistance').value;
+            if (isNaN(rawRes) || rawRes <= 0) return;
+
+            const resOhm = unit === 'kohm' ? rawRes * 1000 : rawRes;
+            const tempVal = calculateTemperature(resOhm);
+
+            if (!isNaN(tempVal)) {
+                document.getElementById('inputTemp').value = tempVal.toFixed(1);
+                updateDisplayBanner(tempVal, resOhm);
+                updateRulerSlider(tempVal, resOhm);
+                highlightChartPoint(tempVal, resOhm);
+            }
+        }
+
+        function onSliderInput() {
+            const tempVal = parseFloat(document.getElementById('tempRulerSlider').value);
+            document.getElementById('inputTemp').value = tempVal.toFixed(1);
+            onTempInput();
+        }
+
+        function updateDisplayBanner(tempC, resOhm) {
+            document.getElementById('displayPrimaryResult').innerText = `${tempC.toFixed(1)} °C`;
+            document.getElementById('displaySecondaryResult').innerText = resOhm >= 1000 ? `${(resOhm/1000).toFixed(2)} kΩ` : `${resOhm.toFixed(1)} Ω`;
+        }
+
+        function updateRulerSlider(tempC, resOhm) {
+            document.getElementById('tempRulerSlider').value = tempC;
+            document.getElementById('rulerTempDisp').innerText = `${tempC.toFixed(1)} °C`;
+            document.getElementById('rulerKohmDisp').innerText = `${(resOhm / 1000).toFixed(2)} kΩ`;
+            document.getElementById('rulerOhmDisp').innerText = `${Math.round(resOhm)} Ω`;
+        }
+
+        function initChart() {
+            const ctx = document.getElementById('ntcChart').getContext('2d');
+            chartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [
+                        {
+                            label: 'Curva R x T',
+                            data: [],
+                            borderColor: '#38bdf8',
+                            borderWidth: 2.5,
+                            fill: false,
+                            tension: 0.3,
+                            pointRadius: 0
+                        },
+                        {
+                            label: 'Ponto Atual',
+                            data: [],
+                            borderColor: '#ef4444',
+                            backgroundColor: '#ef4444',
+                            pointRadius: 6,
+                            pointHoverRadius: 8,
+                            showLine: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => `${ctx.parsed.y.toFixed(2)} kΩ`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: { display: true, text: 'Temperatura (°C)', color: '#94a3b8', font: { size: 10 } },
+                            grid: { color: 'rgba(51, 65, 85, 0.3)' },
+                            ticks: { color: '#64748b', font: { size: 10 } }
+                        },
+                        y: {
+                            title: { display: true, text: 'Resistência (kΩ)', color: '#94a3b8', font: { size: 10 } },
+                            grid: { color: 'rgba(51, 65, 85, 0.3)' },
+                            ticks: { color: '#64748b', font: { size: 10 } }
+                        }
+                    }
+                }
+            });
+
+            updateChartCurve();
+        }
+
+        function updateChartCurve() {
+            if (!chartInstance) return;
+            const sensor = getSensorConfig();
+            const labels = [];
+            const dataPoints = [];
+
+            for (let t = -20; t <= 80; t += 2) {
+                labels.push(t);
+                const r = calculateResistance(t, sensor);
+                dataPoints.push(r / 1000); // kOhm
+            }
+
+            chartInstance.data.labels = labels;
+            chartInstance.data.datasets[0].data = dataPoints;
+            chartInstance.data.datasets[0].label = sensor.name;
+
+            const currentTemp = parseFloat(document.getElementById('inputTemp').value) || 20;
+            const currentRes = calculateResistance(currentTemp, sensor);
+            highlightChartPoint(currentTemp, currentRes);
+
+            chartInstance.update();
+        }
+
+        function highlightChartPoint(tempC, resOhm) {
+            if (!chartInstance) return;
+            chartInstance.data.datasets[1].data = [{ x: tempC, y: resOhm / 1000 }];
+            chartInstance.update('none');
+        }
+
+        function calculateCustomCalibration() {
+            const T1 = parseFloat(document.getElementById('calibT1').value);
+            const R1_k = parseFloat(document.getElementById('calibR1').value);
+            const T2 = parseFloat(document.getElementById('calibT2').value);
+            const R2_k = parseFloat(document.getElementById('calibR2').value);
+
+            if (isNaN(T1) || isNaN(R1_k) || isNaN(T2) || isNaN(R2_k) || T1 === T2 || R1_k <= 0 || R2_k <= 0) {
+                showToast("Por favor insira valores válidos e diferentes para T1 e T2.");
+                return;
+            }
+
+            const T1_k = T1 + 273.15;
+            const T2_k = T2 + 273.15;
+            const R1_ohm = R1_k * 1000;
+            const R2_ohm = R2_k * 1000;
+
+            // Beta Formula: ln(R1/R2) / (1/T1 - 1/T2)
+            const betaCalculated = Math.log(R1_ohm / R2_ohm) / ((1 / T1_k) - (1 / T2_k));
+
+            // R25 Formula: R1 * exp(beta * (1/298.15 - 1/T1_k))
+            const T25_k = 25 + 273.15;
+            const R25_calculated = R1_ohm * Math.exp(betaCalculated * ((1 / T25_k) - (1 / T1_k)));
+
+            // Update user custom sensor object
+            SENSORS['ntc_user_custom'] = {
+                name: `NTC Customizado (β=${Math.round(betaCalculated)}K)`,
+                type: 'ntc',
+                R0: R1_ohm,
+                T0_c: T1,
+                beta: betaCalculated,
+                description: 'Sensor definido pelo usuário no calibrador.'
+            };
+
+            document.getElementById('calibOutBeta').innerText = `${Math.round(betaCalculated)} K`;
+            document.getElementById('calibOutR25').innerText = `${(R25_calculated / 1000).toFixed(2)} kΩ`;
+
+            // Select it automatically
+            document.getElementById('sensorSelect').value = 'ntc_user_custom';
+            currentSensorKey = 'ntc_user_custom';
+
+            updateSensorBadges();
+            updateChartCurve();
+            showToast("Calibração efetuada e aplicada com sucesso!");
+            switchTab('calculator');
+        }
+
+        function generateLookupTable() {
+            const step = parseInt(document.getElementById('tableStepSelect').value) || 2;
+            const tbody = document.getElementById('lookupTableBody');
+            tbody.innerHTML = '';
+
+            const sensor = getSensorConfig();
+            const currentTemp = parseFloat(document.getElementById('inputTemp').value);
+
+            for (let t = -30; t <= 90; t += step) {
+                const tempF = (t * 9/5) + 32;
+                const rOhm = calculateResistance(t, sensor);
+                const rKohm = rOhm / 1000;
+
+                // Simulate Voltage Divider reading (5V with 10k pullup)
+                const vOut = (5 * rOhm) / (rOhm + 10000);
+
+                const tr = document.createElement('tr');
+                const isCurrent = Math.abs(t - currentTemp) < (step / 2);
+
+                tr.className = isCurrent 
+                    ? 'bg-sky-950/80 font-bold text-sky-300 border-l-4 border-sky-400' 
+                    : 'hover:bg-slate-800/40 text-slate-300';
+
+                tr.innerHTML = `
+                    <td class="py-2.5 px-4">${t > 0 ? '+' : ''}${t} °C</td>
+                    <td class="py-2.5 px-4 text-slate-400">${tempF.toFixed(1)} °F</td>
+                    <td class="py-2.5 px-4 font-bold text-emerald-400">${rKohm.toFixed(2)} kΩ</td>
+                    <td class="py-2.5 px-4 text-amber-300">${Math.round(rOhm)} Ω</td>
+                    <td class="py-2.5 px-4 text-slate-400">${vOut.toFixed(2)} V</td>
+                `;
+                tbody.appendChild(tr);
+            }
+        }
+
+        function resetToDefaults() {
+            document.getElementById('sensorSelect').value = 'ntc_custom';
+            currentSensorKey = 'ntc_custom';
+            document.getElementById('inputTemp').value = 20;
+            document.getElementById('unitResistance').value = 'kohm';
+            onSensorChange();
+            showToast("Valores redefinidos para o seu NTC de teste!");
+        }
+
+        function copyCurrentReading() {
+            const temp = document.getElementById('inputTemp').value;
+            const res = document.getElementById('displaySecondaryResult').innerText;
+            const sensor = getSensorConfig().name;
+            const text = `[Leitura HVAC] Temp: ${temp}°C | Resistência: ${res} | Sensor: ${sensor}`;
+
+            execCopy(text);
+        }
+
+        function copyTableText() {
+            const sensor = getSensorConfig();
+            let text = `Tabela R x T - ${sensor.name}\nTemp(°C)\tResistência(kΩ)\tResistência(Ω)\n`;
+
+            for (let t = -20; t <= 70; t += 5) {
+                const rOhm = calculateResistance(t, sensor);
+                text += `${t}°C\t${(rOhm/1000).toFixed(2)} kΩ\t${Math.round(rOhm)} Ω\n`;
+            }
+
+            execCopy(text);
+        }
+
+        function execCopy(text) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            document.body.appendChild(textarea);
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+
+            showToast("Dados copiados para a área de transferência!");
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMsg').innerText = msg;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
